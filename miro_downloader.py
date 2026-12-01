@@ -45,11 +45,14 @@ def extract_board_id(url_or_id: str) -> str:
     )
 
 
-def sanitize_filename(name: str) -> str:
-    """Verwijdert ongeldige Windows-bestandstekens."""
+def sanitize_filename(name: str, max_length: int = 120) -> str:
+    """Verwijdert ongeldige Windows-bestandstekens en afsluitende punten/spaties."""
     if not name:
         return "bestand"
-    cleaned = re.sub(r'[\\/*?:"<>|]', "_", str(name)).strip()
+    cleaned = re.sub(r'[\\/*?:"<>|\r\n\t]', "_", str(name))
+    cleaned = cleaned.strip(" .")
+    if len(cleaned) > max_length:
+        cleaned = cleaned[:max_length].rstrip(" .")
     return cleaned or "bestand"
 
 
