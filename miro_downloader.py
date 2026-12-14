@@ -322,6 +322,92 @@ window.BOARD_DATA = {json_str};
     return {{ x: (sx - offsetX) / scale, y: (sy - offsetY) / scale }};
   }}
 
+  function htmlToPlainLines(raw) {{
+    if (!raw) return [];
+    const text = String(raw)
+      .replace(/<br\\s*\\/?>/gi, '\\n')
+      .replace(/<\\/(p|div|li|h[1-6])>/gi, '\\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'");
+    return text.split('\\n').map(l => l.trim()).filter((l, idx, arr) => l.length > 0 || (idx > 0 && idx < arr.length - 1));
+  }}
+
+  function drawWrappedText(rawText, x, y, maxWidth, maxHeight, fontPx, opts = {{}}) {{
+    if (!rawText || fontPx < 1.5) return;
+    const paragraphs = htmlToPlainLines(rawText);
+    if (paragraphs.length === 0) return;
+
+    const weight = opts.weight || '';
+    const align = opts.align || 'left';
+    const vAlign = opts.vAlign || 'top';
+    const color = opts.color || '#ffffff';
+    const clip = opts.clip !== false;
+
+    ctx.save();
+    if (clip && maxWidth > 0 && maxHeight > 0) {{
+      ctx.beginPath();
+      ctx.rect(x, y, maxWidth, maxHeight);
+      ctx.clip();
+    }}
+
+    ctx.fillStyle = color;
+    ctx.font = `${{weight ? weight + ' ' : ''}}${{fontPx}}px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'top';
+
+    const lines = [];
+    for (const para of paragraphs) {{
+      if (!para) {{
+        lines.push('');
+        continue;
+      }}
+      if (!maxWidth || maxWidth <= 0) {{
+        lines.push(para);
+        continue;
+      }}
+      const words = para.split(/\\s+/);
+      let current = '';
+      for (const word of words) {{
+        const test = current ? current + ' ' + word : word;
+        if (ctx.measureText(test).width <= maxWidth || !current) {{
+          current = test;
+        }} else {{
+          lines.push(current);
+          current = word;
+        }}
+      }}
+      if (current) lines.push(current);
+    }}
+
+    const lineHeight = fontPx * 1.25;
+    const totalHeight = lines.length * lineHeight;
+
+    let startY = y;
+    if (vAlign === 'middle' && maxHeight > 0) {{
+      startY = y + (maxHeight - totalHeight) / 2;
+    }} else if (vAlign === 'bottom' && maxHeight > 0) {{
+      startY = y + maxHeight - totalHeight;
+    }}
+
+    let textX = x;
+    if (align === 'center' && maxWidth > 0) {{
+      textX = x + maxWidth / 2;
+    }} else if (align === 'right' && maxWidth > 0) {{
+      textX = x + maxWidth;
+    }}
+
+    for (let i = 0; i < lines.length; i++) {{
+      ctx.fillText(lines[i], textX, startY + i * lineHeight);
+    }}
+
+    ctx.restore();
+  }}
+
   function draw() {{
     ctx.clearRect(0, 0, width, height);
 
@@ -350,19 +436,24 @@ window.BOARD_DATA = {json_str};
         ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
         ctx.fillRect(sp.x, sp.y, sw, sh);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.lineWidth = Math.max(0.5, 1.5 * scale);
         ctx.strokeRect(sp.x, sp.y, sw, sh);
 
         if (f.title) {{
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-          ctx.font = `bold ${{Math.max(11, 28 * scale)}}px sans-serif`;
-          ctx.fillText(f.title, sp.x + 8, sp.y - 6);
+          const fontPx = 28 * scale;
+          if (fontPx >= 1.5) {{
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.font = `bold ${{fontPx}}px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillText(f.title, sp.x + 6 * scale, sp.y - 8 * scale);
+          }}
         }}
       }} else {{
         ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
         ctx.fillRect(sp.x, sp.y, sw, sh);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = Math.max(0.5, 1 * scale);
         ctx.strokeRect(sp.x, sp.y, sw, sh);
       }}
     }}
@@ -378,13 +469,27 @@ window.BOARD_DATA = {json_str};
       ctx.fillStyle = '#1e242d';
       ctx.fillRect(sp.x, sp.y, sw, sh);
       ctx.strokeStyle = '#3b82f6';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = Math.max(0.5, 2 * scale);
       ctx.strokeRect(sp.x, sp.y, sw, sh);
 
-      const cleanText = (s.content || '').replace(/<[^>]+>/g, '').trim();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${{Math.max(12, 34 * scale)}}px sans-serif`;
-      ctx.fillText(cleanText, sp.x + 16, sp.y + sh / 2 + (12 * scale));
+      const worldFontSize = Number(s.style && s.style.fontSize) || 28;
+      const fontPx = worldFontSize * scale;
+      const pad = 12 * scale;
+      drawWrappedText(
+        s.content || '',
+        sp.x + pad,
+        sp.y + pad,
+        Math.max(0, sw - pad * 2),
+        Math.max(0, sh - pad * 2),
+        fontPx,
+        {{
+          color: '#ffffff',
+          weight: 'bold',
+          align: (s.style && s.style.textAlign) || 'center',
+          vAlign: (s.style && s.style.textAlignVertical) || 'middle',
+          clip: true,
+        }}
+      );
     }}
 
     // 3. Stickies
@@ -398,12 +503,30 @@ window.BOARD_DATA = {json_str};
       ctx.fillStyle = '#fef08a';
       ctx.fillRect(sp.x, sp.y, sw, sh);
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = Math.max(0.5, 1 * scale);
       ctx.strokeRect(sp.x, sp.y, sw, sh);
 
-      ctx.fillStyle = '#713f12';
-      ctx.font = `bold ${{Math.max(10, 24 * scale)}}px sans-serif`;
-      ctx.fillText(sn.content || '', sp.x + 10, sp.y + sh / 2 + (8 * scale));
+      const content = sn.content || '';
+      const minDim = Math.min(sn.width || 100, sn.height || 100);
+      const fitSize = Math.sqrt(((sn.width || 100) * (sn.height || 100)) / Math.max(12, content.length * 1.8));
+      const worldFontSize = Math.max(6, Math.min(minDim * 0.18, fitSize));
+      const fontPx = worldFontSize * scale;
+      const pad = minDim * 0.08 * scale;
+      drawWrappedText(
+        content,
+        sp.x + pad,
+        sp.y + pad,
+        Math.max(0, sw - pad * 2),
+        Math.max(0, sh - pad * 2),
+        fontPx,
+        {{
+          color: '#713f12',
+          weight: '600',
+          align: 'center',
+          vAlign: 'middle',
+          clip: true,
+        }}
+      );
     }}
 
     // 3b. Texts
@@ -414,12 +537,23 @@ window.BOARD_DATA = {json_str};
 
       if (sp.x + sw < 0 || sp.x > width || sp.y + sh < 0 || sp.y > height) continue;
 
-      const cleanText = (t.content || '').replace(/<[^>]+>/g, '').trim();
-      if (cleanText) {{
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = `${{Math.max(10, 20 * scale)}}px sans-serif`;
-        ctx.fillText(cleanText, sp.x, sp.y + (18 * scale));
-      }}
+      const baseFontSize = Number(t.style && t.style.fontSize) || 14;
+      const itemScale = Number(t.scale) || 1;
+      const fontPx = baseFontSize * itemScale * scale;
+      drawWrappedText(
+        t.content || '',
+        sp.x,
+        sp.y,
+        sw,
+        sh,
+        fontPx,
+        {{
+          color: '#e2e8f0',
+          align: (t.style && t.style.textAlign) || 'left',
+          vAlign: 'top',
+          clip: false,
+        }}
+      );
     }}
 
     // 4. Images
